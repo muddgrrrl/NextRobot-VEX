@@ -1,6 +1,7 @@
 #pragma once
 
 void driverwall_auton();
+void classic_wall();
 void skills_auton();
 void only_toggle_auton();
 void pid_lateral_auton();

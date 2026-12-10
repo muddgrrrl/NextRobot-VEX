@@ -7,9 +7,15 @@ struct Target {
     int width, height;
     int rangeMm; // Shared forward distance beam, not independent depth.
     int classId;
+    int score;
 };
 struct Frame {
-    std::optional<Target> pin, cup;
+    std::optional<Target> pin, cup, raw;
+    char label[32]{};
+    bool online = false;
+    std::optional<double> tagDegrees;
+    int tagId = -1;
+    int distance = 0;
 };
 void start();
 Frame read();

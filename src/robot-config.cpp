@@ -15,32 +15,36 @@ std::atomic<Auton> selectedAuton{Auton::None};
 // =============================================
 
 // Drivetrain Motors
-pros::MotorGroup leftDrive({-1, -2});
-pros::MotorGroup rightDrive({3, 4});
+pros::MotorGroup leftDrive({-1, -11});
+pros::MotorGroup rightDrive({10, 4});
 
 // Intake Motors
-pros::Motor intakeFull(-5);
-pros::Motor intakeHalf(6);
+
+// TODO WIRING: verify both intake ports and directions. Port 15 is provisional; 9 belongs to toggle.
+pros::Motor intakeFull(-15);
+pros::Motor intakeHalf(14);
 
 // Lift
-pros::MotorGroup lift({7, -8});
+pros::MotorGroup lift({5, -6}); // Mirrored lift motors on ports 5 and 6.
 
 //Pnumatics
 pros::adi::Pneumatics clawPiston('A', false); // Claw piston solenoid. Change 'A' to its real 3-wire port.
 
 // Toggle Motors/Sensors
-pros::MotorGroup toggle({9, -10});
-pros::Optical optical_sensor(12);
+// TODO WIRING: verify both toggle ports and directions before running.
+pros::MotorGroup toggle({7, -9});
+pros::Optical optical_sensor(3);
 pros::Optical optical_sensor2(13); 
 
+// TODO WIRING: verify sensor ports against the robot. These follow visualtesting.
+constexpr int cameraPort = 19;
+
 // Position Sensors
-pros::Imu imu(14);
-pros::Rotation vertical_sensor(-15);
+pros::Imu imu(18);
+pros::Rotation vertical_sensor(-8);
 
-// Variables
-pros::Distance clawdistance(11);
-
-
+// TODO WIRING: download uses 2, older Desktop declaration used 12.
+pros::Distance clawdistance(2);
 
 // =============================================
 // Drivetrain and Odometry

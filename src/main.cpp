@@ -2,15 +2,19 @@
 #include "autons.hpp"
 #include "nearby.hpp"
 #include "gui.hpp"
+#include "vision.hpp"
 using namespace robot_config;
 
 void autonomous() {
+    cancelGrab();
     gui::cancelDriveTest();
     switch (selectedAuton.load()) {
         case Auton::None: return;
         case Auton::Driverwall: return driverwall_auton();
         case Auton::Sidewall: return sidewall();
         case Auton::ToggleOnly: return only_toggle_auton();
+        case Auton::Classic: return classic_wall();
+        case Auton::GrabTest: return grab_pin_test();
         case Auton::Skills: return skills_auton();
         case Auton::Lateral: return pid_lateral_auton();
         case Auton::Angular: return pid_angular_auton();
@@ -43,12 +47,17 @@ void initialize() {
 	optical_sensor2.set_led_pwm(100);
 	chassis.calibrate();
 	nearby::start();
+	print_ports();
 	gui::initialize();
 }
-void disabled() { gui::cancelDriveTest(); }
+void disabled() {
+    cancelGrab();
+    gui::cancelDriveTest();
+}
 void competition_initialize() {}
 
 void opcontrol() {
+	cancelGrab();
 	int screenLoops = 0;
 	bool liftHomed = false;
 	controller.clear();
@@ -60,6 +69,7 @@ void opcontrol() {
 		int forward = controller.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
 		int turn = controller.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
 		if (!controller.is_connected() || forward == PROS_ERR || turn == PROS_ERR) {
+			cancelGrab();
 			gui::cancelDriveTest();
 			chassis.arcade(0, 0);
 			lift.brake();
@@ -68,7 +78,9 @@ void opcontrol() {
 			pros::delay(20);
 			continue;
 		}
-		if (!gui::updateDriveTest(forward, turn)) {
+		if (gui::updateDriveTest(forward, turn)) {
+			cancelGrab();
+		} else if (!updateGrab(forward, turn)) {
 			chassis.arcade(forward, turn);
 		}
 
