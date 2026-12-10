@@ -1,97 +1,132 @@
-#include "main.h"
-
 #include "robot-config.hpp"
+#include "autons.hpp"
+#include "nearby.hpp"
+#include "gui.hpp"
+using namespace robot_config;
 
-/**
- * A callback function for LLEMU's center button.
- *
- * When this callback is fired, it will toggle line 2 of the LCD text between
- * "I was pressed!" and nothing.
- */
-void on_center_button() {
-	static bool pressed = false;
-	pressed = !pressed;
-	if (pressed) {
-		pros::lcd::set_text(2, "I was pressed!");
-	} else {
-		pros::lcd::clear_line(2);
-	}
+void autonomous() {
+    gui::cancelDriveTest();
+    switch (selectedAuton.load()) {
+        case Auton::None: return;
+        case Auton::Driverwall: return driverwall_auton();
+        case Auton::Sidewall: return sidewall();
+        case Auton::ToggleOnly: return only_toggle_auton();
+        case Auton::Skills: return skills_auton();
+        case Auton::Lateral: return pid_lateral_auton();
+        case Auton::Angular: return pid_angular_auton();
+    }
 }
 
-/**
- * Runs initialization code. This occurs as soon as the program is started.
- *
- * All other competition modes are blocked by initialize; it is recommended
- * to keep execution time for this mode under a few seconds.
- */
+ToggleColor read_color(pros::Optical& sensor) {
+	if (sensor.get_proximity() < 150) return ToggleColor::NONE;
+
+	double hue = sensor.get_hue();
+	if (!std::isfinite(hue)) return ToggleColor::NONE;
+	if (hue < 25 || hue > 330) return ToggleColor::RED;
+	if (hue > 35 && hue < 80)  return ToggleColor::YELLOW;
+	if (hue > 180 && hue < 260) return ToggleColor::BLUE;
+	return ToggleColor::NONE;
+}
+
+// Uses the first sensor that sees something; if it sees nothing, checks the second one.
+ToggleColor read_toggle_color() {
+	ToggleColor color = read_color(optical_sensor);
+	if (color != ToggleColor::NONE) return color;
+	return read_color(optical_sensor2);
+}
+
 void initialize() {
-	pros::lcd::initialize();
-	pros::lcd::set_text(1, "Hello PROS User!");
-
-	pros::lcd::register_btn1_cb(on_center_button);
-	robot_config::chassis.calibrate();
+	lift.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
+	lift.tare_position_all();
+	toggle.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
+	optical_sensor.set_led_pwm(100);
+	optical_sensor2.set_led_pwm(100);
+	chassis.calibrate();
+	nearby::start();
+	gui::initialize();
 }
-
-/**
- * Runs while the robot is in the disabled state of Field Management System or
- * the VEX Competition Switch, following either autonomous or opcontrol. When
- * the robot is enabled, this task will exit.
- */
-void disabled() {}
-
-/**
- * Runs after initialize(), and before autonomous when connected to the Field
- * Management System or the VEX Competition Switch. This is intended for
- * competition-specific initialization routines, such as an autonomous selector
- * on the LCD.
- *
- * This task will exit when the robot is enabled and autonomous or opcontrol
- * starts.
- */
+void disabled() { gui::cancelDriveTest(); }
 void competition_initialize() {}
 
-/**
- * Runs the user autonomous code. This function will be started in its own task
- * with the default priority and stack size whenever the robot is enabled via
- * the Field Management System or the VEX Competition Switch in the autonomous
- * mode. Alternatively, this function may be called in initialize or opcontrol
- * for non-competition testing purposes.
- *
- * If the robot is disabled or communications is lost, the autonomous task
- * will be stopped. Re-enabling the robot will restart the task, not re-start it
- * from where it left off.
- */
-void autonomous() {}
-
-/**
- * Runs the operator control code. This function will be started in its own task
- * with the default priority and stack size whenever the robot is enabled via
- * the Field Management System or the VEX Competition Switch in the operator
- * control mode.
- *
- * If no competition control is connected, this function will run immediately
- * following initialize().
- *
- * If the robot is disabled or communications is lost, the
- * operator control task will be stopped. Re-enabling the robot will restart the
- * task, not resume it from where it left off.
- */
 void opcontrol() {
-	pros::Controller master(pros::E_CONTROLLER_MASTER);
-
+	int screenLoops = 0;
+	bool liftHomed = false;
+	controller.clear();
+	bool timedOut = false;
+	bool flipping = false;
+	std::uint32_t flipStart = 0;
 	while (true) {
-		pros::lcd::print(0, "%d %d %d", (pros::lcd::read_buttons() & LCD_BTN_LEFT) >> 2,
-		                 (pros::lcd::read_buttons() & LCD_BTN_CENTER) >> 1,
-		                 (pros::lcd::read_buttons() & LCD_BTN_RIGHT) >> 0);  // Prints status of the emulated screen LCDs
 
-		const int throttle = master.get_analog(ANALOG_LEFT_Y);
-		const int turn = master.get_analog(ANALOG_RIGHT_X);
-		if (throttle >= -127 && throttle <= 127 && turn >= -127 && turn <= 127) {
-			// Keep the PROS starter's steering direction with LemLib's arcade mix.
-			robot_config::chassis.arcade(throttle, -turn);
-		} else {
-			robot_config::chassis.arcade(0, 0);
+		int forward = controller.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
+		int turn = controller.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
+		if (!controller.is_connected() || forward == PROS_ERR || turn == PROS_ERR) {
+			gui::cancelDriveTest();
+			chassis.arcade(0, 0);
+			lift.brake();
+			toggle.brake();
+			flipping = false;
+			pros::delay(20);
+			continue;
 		}
+		if (!gui::updateDriveTest(forward, turn)) {
+			chassis.arcade(forward, turn);
+		}
+
+
+		if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
+			lift.tare_position_all();
+			liftHomed = true;
+		}
+
+		double liftPos = lift.get_position();
+		bool liftAtTop = LIFT_TOP != 0 && (LIFT_TOP > 0 ? liftPos >= LIFT_TOP : liftPos <= LIFT_TOP);
+
+		if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_R1)) {
+			if (liftAtTop) lift.brake(); else lift.move(127);
+		} else if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_R2)) {
+			lift.move(-127);
+		} else {
+			lift.brake();
+		}
+
+
+		//claw controls: B flips the piston each press
+		if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_B)) {
+			clawPiston.toggle();
+		}
+
+		ToggleColor color = read_toggle_color();
+
+		const auto ourColor = currentAlliance.load();
+		if (color == ToggleColor::NONE || color == ourColor) timedOut = false;
+		if (!timedOut && !flipping && color != ToggleColor::NONE && color != ourColor) {
+			flipping = true;
+			flipStart = pros::millis();
+		}
+
+		if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_L1)) {
+			flipping = false;
+			toggle.move(-127);
+		} else if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_L2)) {
+			flipping = false;
+			toggle.move(127);
+		} else if (flipping) {
+			if (color == ourColor || pros::millis() - flipStart > 2000) {
+				timedOut = color != ourColor;
+				flipping = false;
+				toggle.brake();
+			} else {
+				toggle.move(-127);
+			}
+		} else {
+			toggle.brake();
+		}
+
+		if (++screenLoops >= 10) {
+			screenLoops = 0;
+			controller.print(2, 0, "%4.0f  %s", liftPos, liftHomed ? " HOMED" : "NOHOME");
+		}
+
 		pros::delay(20);
 	}
 }
