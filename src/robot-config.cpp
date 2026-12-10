@@ -26,14 +26,19 @@ pros::MotorGroup lift({7, 8}); // Mirrored lift motors on ports 5 and 6.
 //Pnumatics
 pros::adi::DigitalOut clawPiston('A'); // Claw piston solenoid. Change 'A' to its real 3-wire port.
 
-
-// pros::MotorGroup toggle({9, 10}); // Mirrored toggle motors on ports 7 and 15.
-
-pros::Distance clawdistance(11);
+// Toggle Motors/Sensors
+pros::MotorGroup toggle({9, 10}); // Mirrored toggle motors on ports 7 and 15.
 pros::Optical optical_sensor(12);
-pros::Optical optical_sensor2(13); // Second color sensor. Change 13 to its real port.
+pros::Optical optical_sensor2(13); 
+
+// Position Sensors
 pros::Imu imu(14);
 pros::Rotation vertical_sensor(15);
+
+// Variables
+pros::Distance clawdistance(11);
+
+
 
 // =============================================
 // Drivetrain and Odometry
